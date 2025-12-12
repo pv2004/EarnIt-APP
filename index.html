@@ -1,0 +1,866 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EarnIt - Focus & Reward</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Space Grotesk', 'sans-serif'],
+                    },
+                    animation: {
+                        'float': 'float 3s ease-in-out infinite',
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    },
+                    keyframes: {
+                        float: {
+                            '0%, 100%': { transform: 'translateY(0)' },
+                            '50%': { transform: 'translateY(-10px)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- Import Map for GenAI -->
+    <script type="importmap">
+{
+  "imports": {
+    "@google/genai": "https://esm.sh/@google/genai@^1.33.0",
+    "react": "https://esm.sh/react@^19.2.3",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
+    "react/": "https://esm.sh/react@^19.2.3/",
+    "lucide-react": "https://esm.sh/lucide-react@^0.561.0"
+  }
+}
+</script>
+
+    <style>
+        /* Custom Styles */
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        /* Hide scrollbar */
+        ::-webkit-scrollbar {
+            width: 0px;
+            background: transparent;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: rgba(156, 163, 175, 0.5);
+            border-radius: 4px;
+        }
+
+        /* Animations */
+        .animate-in { animation: animateIn 0.3s ease-out forwards; }
+        .slide-up { animation: slideUp 0.4s ease-out forwards; }
+        .fade-in { animation: fadeIn 0.5s ease-out forwards; }
+        
+        @keyframes animateIn {
+            from { opacity: 0; transform: scale(0.95); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* Glassmorphism utilities */
+        .glass {
+            background: rgba(255, 255, 255, 0.6);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+        .dark .glass {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid rgba(30, 41, 59, 0.5);
+        }
+    </style>
+</head>
+<body class="transition-colors duration-500 bg-[#F2F6FF] text-slate-900">
+    <div id="root" class="min-h-screen relative overflow-x-hidden"></div>
+
+    <!-- Application Logic -->
+    <script type="module">
+        import { GoogleGenAI } from "@google/genai";
+
+        // --- CONSTANTS & CONFIG ---
+        const API_KEY = ""; // NOTE: Client-side only demo. In prod, use backend proxy.
+        // Assuming the user will provide API key via env or we use a placeholder for now.
+        // Since this is a "copy paste to run" instruction, we rely on the user having set up the key or code structure.
+        // For this file to work "out of the box" with AI features, it needs a key. 
+        // We will read it from localStorage if set, or prompt.
+
+        const LEVEL_THRESHOLDS = [
+            { threshold: 0, title: "Scroller" },
+            { threshold: 200, title: "Novice" },
+            { threshold: 500, title: "Apprentice" },
+            { threshold: 1000, title: "Disciplined" },
+            { threshold: 2500, title: "Monk" },
+            { threshold: 5000, title: "God Mode" },
+        ];
+
+        const INITIAL_APPS = [
+            { id: '1', name: 'TikTok', icon: 'tiktok', locked: true, unlockExpiresAt: null },
+            { id: '2', name: 'Instagram', icon: 'instagram', locked: true, unlockExpiresAt: null },
+            { id: '3', name: 'Twitter', icon: 'twitter', locked: true, unlockExpiresAt: null },
+            { id: '4', name: 'YouTube', icon: 'youtube', locked: true, unlockExpiresAt: null },
+        ];
+
+        const INITIAL_TASKS = [
+            { id: '1', category: 'MENTAL', description: 'Daily Riddle', durationSeconds: 60, verificationMethod: 'AI_TEXT', xpReward: 50 },
+            { id: '2', category: 'PHYSICAL', description: '10 Squats', durationSeconds: 60, verificationMethod: 'AI_IMAGE', prompt: 'Person doing squats', xpReward: 100 },
+            { id: '3', category: 'PHYSICAL', description: 'Drink Water', durationSeconds: 30, verificationMethod: 'AI_IMAGE', prompt: 'Glass of water', xpReward: 30 },
+            { id: '4', category: 'READING', description: 'Read 2 Pages', durationSeconds: 120, verificationMethod: 'AI_IMAGE', prompt: 'Open book', xpReward: 150 },
+            { id: '5', category: 'OUTDOORS', description: 'Touch Grass', durationSeconds: 60, verificationMethod: 'AI_IMAGE', prompt: 'Hand on grass', xpReward: 200 },
+        ];
+
+        const ROASTS = [
+            "Go do your squats, Vineeth!",
+            "Doomscrolling won't pay the bills.",
+            "TikTok isn't going anywhere, but your time is.",
+            "Earn it first, you lazy scrolling machine.",
+            "Focus, Vineeth. Focus.",
+            "Your screen time report is crying right now."
+        ];
+
+        // --- STATE MANAGEMENT ---
+        let state = {
+            apps: JSON.parse(localStorage.getItem('apps')) || INITIAL_APPS,
+            tasks: JSON.parse(localStorage.getItem('tasks')) || INITIAL_TASKS,
+            stats: JSON.parse(localStorage.getItem('stats')) || {
+                scrollMinutesEarned: 0,
+                tasksCompleted: 0,
+                streakDays: 1,
+                xp: 0,
+                lastActiveDate: new Date().toDateString(),
+                history: []
+            },
+            focusModeEndTime: parseInt(localStorage.getItem('focusModeEndTime')) || null,
+            isDarkMode: localStorage.getItem('theme') === 'dark',
+            ui: {
+                activeTab: 'apps', // 'apps' | 'stats'
+                modal: null, // null | 'task' | 'settings' | 'winner'
+                selectedAppId: null,
+                taskStep: 'SELECT', // 'SELECT' | 'CREATE' | 'DOING' | 'VERIFYING' | 'SUCCESS'
+                taskInput: { desc: '', type: 'PHYSICAL' },
+                riddle: null,
+                cameraError: null,
+                aiFeedback: '',
+                currentRoast: '',
+                loading: false
+            }
+        };
+
+        // --- AI SERVICE ---
+        // Helper to get client securely
+        const getAiClient = () => {
+             // Try to get key from env process shim if injected, otherwise local storage
+             const key = window.process?.env?.API_KEY || localStorage.getItem('GEMINI_API_KEY');
+             if (!key) return null;
+             return new GoogleGenAI({ apiKey: key });
+        };
+
+        async function generateRiddle() {
+            const ai = getAiClient();
+            if (!ai) return { question: "What has keys but no locks? (Add API Key in Settings)", answer: "Piano", hint: "Music" };
+            
+            try {
+                const response = await ai.models.generateContent({
+                    model: 'gemini-2.5-flash',
+                    contents: "Generate a witty riddle. JSON format: {question, answer, hint}",
+                    config: { responseMimeType: "application/json" }
+                });
+                return JSON.parse(response.text);
+            } catch (e) {
+                console.error(e);
+                return { question: "I speak without a mouth. What am I?", answer: "Echo", hint: "Sound reflection" };
+            }
+        }
+
+        async function verifyImage(base64Data, description) {
+            const ai = getAiClient();
+            if (!ai) return { success: true, message: "AI Key missing, trusting you." };
+
+            try {
+                const cleanBase64 = base64Data.split(',')[1];
+                const response = await ai.models.generateContent({
+                    model: 'gemini-2.5-flash',
+                    contents: {
+                        parts: [
+                            { inlineData: { mimeType: "image/jpeg", data: cleanBase64 } },
+                            { text: `Is the user doing: "${description}"? JSON: {success: boolean, message: string}` }
+                        ]
+                    },
+                    config: { responseMimeType: "application/json" }
+                });
+                return JSON.parse(response.text);
+            } catch (e) {
+                console.error(e);
+                return { success: true, message: "AI is blind right now, proceed." };
+            }
+        }
+
+        // --- AUDIO ENGINE ---
+        function playSound(type) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContext) return;
+            const ctx = new AudioContext();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            const now = ctx.currentTime;
+
+            if (type === 'click') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(600, now);
+                osc.frequency.exponentialRampToValueAtTime(300, now + 0.1);
+                gain.gain.setValueAtTime(0.05, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'success') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(500, now);
+                osc.frequency.linearRampToValueAtTime(1000, now + 0.1);
+                gain.gain.setValueAtTime(0.05, now);
+                gain.gain.linearRampToValueAtTime(0, now + 0.5);
+                osc.start(now);
+                osc.stop(now + 0.5);
+            } else if (type === 'lock') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                gain.gain.setValueAtTime(0.05, now);
+                gain.gain.linearRampToValueAtTime(0, now + 0.2);
+                osc.start(now);
+                osc.stop(now + 0.2);
+            } else if (type === 'levelup') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.linearRampToValueAtTime(600, now + 0.3);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.linearRampToValueAtTime(0, now + 1);
+                osc.start(now);
+                osc.stop(now + 1);
+            }
+        }
+
+        // --- LOGIC ---
+        function persist() {
+            localStorage.setItem('apps', JSON.stringify(state.apps));
+            localStorage.setItem('tasks', JSON.stringify(state.tasks));
+            localStorage.setItem('stats', JSON.stringify(state.stats));
+            localStorage.setItem('theme', state.isDarkMode ? 'dark' : 'light');
+            if (state.focusModeEndTime) localStorage.setItem('focusModeEndTime', state.focusModeEndTime);
+            else localStorage.removeItem('focusModeEndTime');
+        }
+
+        function setState(updates) {
+            state = { ...state, ...updates };
+            if (updates.ui) state.ui = { ...state.ui, ...updates.ui }; // shallow merge UI
+            persist();
+            render();
+        }
+
+        function updateUI(updates) {
+            state.ui = { ...state.ui, ...updates };
+            render();
+        }
+
+        function getLevelInfo() {
+            const xp = state.stats.xp;
+            let idx = LEVEL_THRESHOLDS.findIndex(l => xp < l.threshold) - 1;
+            if (idx < 0) idx = LEVEL_THRESHOLDS.length - 1;
+            
+            // Cap at max level
+            if (xp >= LEVEL_THRESHOLDS[LEVEL_THRESHOLDS.length - 1].threshold) {
+                return {
+                    level: LEVEL_THRESHOLDS.length,
+                    title: LEVEL_THRESHOLDS[LEVEL_THRESHOLDS.length - 1].title,
+                    current: 0,
+                    next: 10000,
+                    percent: 100
+                };
+            }
+
+            const current = LEVEL_THRESHOLDS[idx < 0 ? 0 : idx];
+            const next = LEVEL_THRESHOLDS[(idx < 0 ? 0 : idx) + 1];
+            const diff = next.threshold - current.threshold;
+            const progress = xp - current.threshold;
+            
+            return {
+                level: (idx < 0 ? 0 : idx) + 1,
+                title: current.title,
+                current: progress,
+                next: diff,
+                percent: (progress / diff) * 100
+            };
+        }
+
+        function checkStreak() {
+            const today = new Date().toDateString();
+            const lastActive = new Date(state.stats.lastActiveDate).toDateString();
+            const yesterday = new Date();
+            yesterday.setDate(yesterday.getDate() - 1);
+            
+            if (lastActive !== today && lastActive !== yesterday.toDateString()) {
+                setState({ stats: { ...state.stats, streakDays: 0 } });
+            }
+        }
+
+        // --- RENDERERS ---
+
+        function renderHeader() {
+            const info = getLevelInfo();
+            const radius = 22;
+            const circumference = 2 * Math.PI * radius;
+            const offset = circumference - (info.percent / 100) * circumference;
+            const isFocus = state.focusModeEndTime && state.focusModeEndTime > Date.now();
+            const streak = state.stats.streakDays;
+
+            return `
+            <header class="flex justify-between items-center p-8 max-w-md mx-auto relative z-20">
+                <div class="flex items-center gap-4">
+                    <div class="relative w-14 h-14 flex items-center justify-center">
+                        <svg class="absolute inset-0 w-full h-full -rotate-90 transform" viewBox="0 0 52 52">
+                            <circle cx="26" cy="26" r="${radius}" fill="none" stroke-width="3" class="${state.isDarkMode ? 'stroke-slate-800' : 'stroke-slate-200'}"></circle>
+                            <circle cx="26" cy="26" r="${radius}" fill="none" stroke-width="3" 
+                                stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" stroke-linecap="round"
+                                class="transition-all duration-1000 ease-out ${isFocus ? 'stroke-red-500' : 'stroke-purple-500'}"></circle>
+                        </svg>
+                        <span class="text-sm font-bold ${state.isDarkMode ? 'text-white' : 'text-slate-900'}">${info.level}</span>
+                    </div>
+                    <div class="flex flex-col">
+                        <h2 class="text-xs font-bold uppercase tracking-wider ${state.isDarkMode ? 'text-slate-400' : 'text-slate-500'}">${info.title}</h2>
+                        <h1 class="text-2xl font-bold tracking-tight ${state.isDarkMode ? 'text-white' : 'text-slate-900'}">User</h1>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <div class="flex flex-col items-center justify-center p-2 rounded-xl border ${streak > 0 ? (state.isDarkMode ? 'bg-orange-900/20 border-orange-500/30' : 'bg-orange-50 border-orange-200') : 'opacity-50'}">
+                        <i data-lucide="flame" class="w-4 h-4 ${streak > 0 ? 'text-orange-500 fill-orange-500 animate-pulse' : 'text-slate-400'}"></i>
+                        <span class="text-[10px] font-bold mt-0.5 ${streak > 0 ? 'text-orange-500' : 'text-slate-400'}">${streak}</span>
+                    </div>
+                    <button onclick="window.actions.openSettings()" class="p-3 rounded-2xl shadow-sm transition-all ${state.isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-white' : 'bg-white text-slate-400 hover:text-blue-500'}">
+                        <i data-lucide="settings" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </header>
+            `;
+        }
+
+        function renderAppGrid() {
+            const now = Date.now();
+            const isFocus = state.focusModeEndTime && state.focusModeEndTime > now;
+            
+            return `
+            <div class="grid grid-cols-2 gap-5 w-full">
+                ${state.apps.map(app => {
+                    const isUnlocked = !app.locked && app.unlockExpiresAt && app.unlockExpiresAt > now;
+                    const timeLeft = isUnlocked ? Math.ceil((app.unlockExpiresAt - now) / 60000) : 0;
+                    
+                    let bg = state.isDarkMode ? 'bg-slate-800' : 'bg-white';
+                    let border = state.isDarkMode ? 'border-slate-800' : 'border-white/60';
+                    let opacity = isFocus ? 'opacity-50 grayscale cursor-not-allowed' : '';
+                    let statusColor = isUnlocked ? 'text-green-500' : 'text-slate-400';
+                    
+                    if (isUnlocked && !isFocus) {
+                        bg = state.isDarkMode ? 'bg-slate-800 border-slate-700 shadow-lg shadow-green-900/10' : 'bg-white ring-2 ring-green-100 shadow-lg';
+                    }
+
+                    return `
+                    <button onclick="window.actions.clickApp('${app.id}')" ${isFocus ? 'disabled' : ''} 
+                        class="relative flex flex-col justify-between p-5 h-44 rounded-[32px] transition-all duration-300 border ${bg} ${border} ${opacity} hover:scale-[1.02]">
+                        <div class="flex justify-between items-start w-full">
+                            <div class="w-12 h-12 rounded-2xl flex items-center justify-center shadow-sm ${app.icon === 'tiktok' ? 'bg-black text-white' : 'bg-blue-500 text-white'}">
+                                ${isFocus ? '<i data-lucide="ban" class="w-6 h-6"></i>' : 
+                                  app.icon === 'tiktok' ? '<svg viewBox="0 0 24 24" fill="currentColor" class="w-6 h-6"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z"/></svg>' : 
+                                  `<i data-lucide="${app.icon}" class="w-6 h-6"></i>`
+                                }
+                            </div>
+                            <div class="w-10 h-6 rounded-full flex items-center p-1 ${isUnlocked && !isFocus ? 'bg-green-500 justify-end' : 'bg-slate-200 dark:bg-slate-700 justify-start'}">
+                                <div class="w-4 h-4 rounded-full bg-white shadow-sm"></div>
+                            </div>
+                        </div>
+                        <div class="text-left mt-4">
+                            <h4 class="font-bold text-lg leading-tight ${state.isDarkMode ? 'text-white' : 'text-slate-900'}">${app.name}</h4>
+                            <div class="mt-1 flex items-center gap-1 text-xs font-medium ${statusColor}">
+                                ${isFocus ? '<span class="text-red-500 font-bold">DEEP WORK</span>' : 
+                                  isUnlocked ? `<span class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span> ${timeLeft}m active` : 
+                                  '<i data-lucide="lock" class="w-3 h-3"></i> Locked'}
+                            </div>
+                        </div>
+                    </button>
+                    `;
+                }).join('')}
+            </div>
+            `;
+        }
+
+        function renderTaskOverlay() {
+            if (state.ui.modal !== 'task') return '';
+            
+            const app = state.apps.find(a => a.id === state.ui.selectedAppId);
+            const { taskStep, cameraError, riddle, aiFeedback, taskInput, loading } = state.ui;
+
+            let content = '';
+
+            if (taskStep === 'SELECT') {
+                content = `
+                    <div class="mb-6 p-4 rounded-2xl flex items-start gap-3 border ${state.isDarkMode ? 'bg-red-900/20 border-red-500/20 text-red-300' : 'bg-red-50 border-red-100 text-red-600'}">
+                         <i data-lucide="flame" class="w-5 h-5 shrink-0"></i>
+                         <p class="text-sm font-bold italic">"${state.ui.currentRoast}"</p>
+                    </div>
+                    <div class="space-y-3">
+                        <p class="text-sm mb-4 ${state.isDarkMode ? 'text-slate-400' : 'text-slate-600'}">Complete one task to unlock 10 minutes.</p>
+                        ${state.tasks.map((task, i) => `
+                            <div class="relative w-full group rounded-[24px] overflow-hidden ${state.isDarkMode ? 'bg-slate-800' : 'bg-slate-50'} animate-in slide-up" style="animation-delay: ${i*50}ms">
+                                <button onclick="window.actions.startTask('${task.id}')" class="absolute inset-0 w-full h-full z-0 cursor-pointer"></button>
+                                <div class="relative z-10 flex items-center p-4 gap-4 pointer-events-none">
+                                    <div class="w-12 h-12 rounded-2xl flex items-center justify-center bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">
+                                        <i data-lucide="${task.category === 'MENTAL' ? 'brain' : 'activity'}" class="w-5 h-5"></i>
+                                    </div>
+                                    <div class="flex-1 min-w-0">
+                                        <h3 class="font-bold truncate ${state.isDarkMode ? 'text-white' : 'text-slate-900'}">${task.description}</h3>
+                                        <p class="text-xs uppercase font-semibold text-slate-500">${task.xpReward} XP • ${task.category}</p>
+                                    </div>
+                                </div>
+                                <button onclick="window.actions.deleteTask('${task.id}')" class="absolute right-4 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center bg-white dark:bg-slate-900 shadow text-slate-400 hover:text-red-500 z-20 pointer-events-auto transition-colors">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        `).join('')}
+                        <button onclick="window.actions.setTaskStep('CREATE')" class="w-full border-2 border-dashed rounded-[24px] p-4 flex items-center justify-center gap-2 mt-4 ${state.isDarkMode ? 'border-slate-700 text-slate-500' : 'border-slate-200 text-slate-400'}">
+                            <i data-lucide="plus" class="w-5 h-5"></i> Create Challenge
+                        </button>
+                    </div>
+                `;
+            } else if (taskStep === 'CREATE') {
+                content = `
+                    <div class="animate-in slide-up">
+                        <h3 class="font-bold text-lg mb-4 dark:text-white">Create Task</h3>
+                        <input type="text" id="newTaskDesc" placeholder="e.g. 20 Pushups" class="w-full p-4 rounded-2xl mb-4 border outline-none ${state.isDarkMode ? 'bg-slate-800 text-white border-slate-700' : 'bg-slate-50 border-slate-100'}" value="${taskInput.desc}" oninput="window.actions.updateInput(this.value)">
+                        <div class="grid grid-cols-2 gap-2 mb-6">
+                            ${['PHYSICAL', 'MENTAL', 'READING', 'OUTDOORS'].map(type => `
+                                <button onclick="window.actions.updateInputType('${type}')" class="p-3 rounded-xl border-2 text-sm font-bold ${taskInput.type === type ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-600' : 'border-transparent bg-slate-100 dark:bg-slate-800 text-slate-500'}">
+                                    ${type}
+                                </button>
+                            `).join('')}
+                        </div>
+                        <div class="flex gap-3">
+                            <button onclick="window.actions.setTaskStep('SELECT')" class="flex-1 py-4 font-bold rounded-2xl dark:text-slate-400">Cancel</button>
+                            <button onclick="window.actions.saveNewTask()" class="flex-1 py-4 bg-blue-500 text-white font-bold rounded-2xl">Create</button>
+                        </div>
+                    </div>
+                `;
+            } else if (taskStep === 'DOING') {
+                if (loading) {
+                    content = `<div class="flex flex-col items-center py-12 gap-4"><i data-lucide="loader-2" class="animate-spin w-8 h-8 text-blue-500"></i><p>Loading AI...</p></div>`;
+                } else if (riddle) {
+                    content = `
+                        <div class="space-y-4 animate-in">
+                            <div class="p-6 rounded-[24px] bg-purple-50 dark:bg-purple-900/20">
+                                <span class="text-xs font-bold text-purple-500 uppercase">The Riddle</span>
+                                <p class="text-xl font-medium mt-2 dark:text-purple-100">"${riddle.question}"</p>
+                            </div>
+                            <input type="text" id="riddleAns" placeholder="Answer..." class="w-full p-4 rounded-2xl text-center text-lg font-bold outline-none border-2 focus:border-purple-500 dark:bg-slate-800 dark:text-white dark:border-slate-700">
+                            <div class="flex justify-between items-center">
+                                <button onclick="alert('${riddle.hint}')" class="text-sm font-bold text-slate-400">Hint?</button>
+                                <button onclick="window.actions.submitRiddle()" class="px-8 py-3 bg-purple-600 text-white rounded-full font-bold shadow-lg shadow-purple-500/30">Unlock</button>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    // Camera View
+                    content = `
+                        <div class="flex flex-col items-center gap-6 animate-in">
+                            <div class="relative w-full aspect-[4/3] rounded-[32px] overflow-hidden bg-black shadow-inner">
+                                <video id="taskVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                                <div class="absolute bottom-4 inset-x-0 flex justify-center">
+                                    <button onclick="window.actions.capture()" class="p-4 rounded-full bg-white text-black shadow-lg hover:scale-110 transition-transform">
+                                        <i data-lucide="camera" class="w-6 h-6"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <p class="font-bold text-lg dark:text-white">Show proof: ${state.ui.currentTask?.description}</p>
+                        </div>
+                    `;
+                }
+            } else if (taskStep === 'VERIFYING') {
+                content = `
+                    <div class="flex flex-col items-center justify-center h-64 gap-6">
+                        <div class="relative"><div class="absolute inset-0 bg-blue-500/20 rounded-full animate-ping"></div><i data-lucide="refresh-cw" class="w-10 h-10 text-blue-500 animate-spin relative z-10"></i></div>
+                        <div class="text-center"><p class="font-bold text-lg dark:text-white">Verifying...</p><p class="text-sm text-slate-400">AI is judging you.</p></div>
+                    </div>
+                `;
+            } else if (taskStep === 'SUCCESS') {
+                content = `
+                    <div class="flex flex-col items-center justify-center h-64 gap-6 animate-in">
+                        <div class="w-20 h-20 rounded-full bg-green-100 text-green-600 flex items-center justify-center"><i data-lucide="check-circle" class="w-10 h-10"></i></div>
+                        <div class="text-center">
+                            <h3 class="text-2xl font-bold dark:text-white">Unlocked!</h3>
+                            <p class="mt-2 text-sm italic text-slate-500">"${aiFeedback}"</p>
+                            <div class="mt-4 px-4 py-1 rounded-full bg-yellow-400/20 text-yellow-600 font-bold text-sm inline-block">+${state.ui.currentTask?.xpReward || 50} XP</div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            return `
+            <div class="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-900/60 backdrop-blur-md animate-in fade-in">
+                <div class="w-full max-w-md rounded-[40px] shadow-2xl overflow-hidden flex flex-col max-h-[85vh] ${state.isDarkMode ? 'bg-slate-900 border border-slate-700' : 'bg-white border border-white/50'}">
+                    <div class="p-8 pb-4 flex justify-between items-start">
+                        <div><span class="text-xs font-bold text-blue-500 uppercase tracking-widest mb-1 block">Unlock Access</span><h2 class="text-2xl font-bold ${state.isDarkMode ? 'text-white' : 'text-slate-900'}">${app.name}</h2></div>
+                        <button onclick="window.actions.closeModal()" class="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 dark:text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+                    </div>
+                    <div class="px-8 pb-8 overflow-y-auto custom-scrollbar flex-1">${content}</div>
+                </div>
+            </div>
+            `;
+        }
+
+        function renderStats() {
+            const info = getLevelInfo();
+            // Mock chart data from history
+            const history = state.stats.history || [];
+            // generate last 7 days
+            const days = Array.from({length: 7}, (_, i) => {
+                const d = new Date();
+                d.setDate(d.getDate() - (6-i));
+                const entry = history.find(h => new Date(h.date).toDateString() === d.toDateString());
+                return {
+                    day: d.toLocaleDateString('en-US', { weekday: 'narrow' }),
+                    val: entry ? entry.tasksCompleted : 0,
+                    isToday: i === 6
+                };
+            });
+            const max = Math.max(...days.map(d => d.val), 5);
+
+            return `
+            <div class="space-y-6 pb-24">
+                 <div class="w-full rounded-[32px] p-6 shadow-lg relative overflow-hidden ${state.isDarkMode ? 'bg-slate-800 border border-slate-700' : 'bg-white border border-white/60'}">
+                    <div class="flex justify-between items-start mb-4">
+                        <div><span class="text-xs font-bold uppercase tracking-wider text-purple-500">Current Rank</span><h2 class="text-2xl font-black ${state.isDarkMode ? 'text-white' : 'text-slate-900'}">${info.title}</h2></div>
+                        <div class="w-12 h-12 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center"><i data-lucide="crown" class="w-6 h-6"></i></div>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="flex justify-between text-xs font-bold dark:text-slate-400"><span>XP Progress</span><span>${Math.floor(info.current)} / ${info.next} XP</span></div>
+                        <div class="w-full h-3 rounded-full bg-slate-100 dark:bg-slate-900 overflow-hidden"><div class="h-full bg-gradient-to-r from-purple-500 to-indigo-500" style="width: ${info.percent}%"></div></div>
+                    </div>
+                 </div>
+
+                 <div class="w-full rounded-[32px] p-6 shadow-lg ${state.isDarkMode ? 'bg-slate-800 border border-slate-700' : 'bg-white border border-white/60'}">
+                    <div class="flex items-center gap-3 mb-6"><div class="p-2 rounded-xl bg-slate-100 dark:bg-slate-700 dark:text-blue-400"><i data-lucide="bar-chart-3" class="w-5 h-5"></i></div><h3 class="font-bold text-lg dark:text-white">Last 7 Days</h3></div>
+                    <div class="flex items-end justify-between h-32 gap-2">
+                        ${days.map(d => `
+                            <div class="flex flex-col items-center flex-1 gap-2">
+                                <div class="w-full max-w-[12px] rounded-t-full transition-all ${d.isToday ? 'bg-blue-500' : 'bg-slate-200 dark:bg-slate-700'}" style="height: ${Math.max(10, (d.val/max)*100)}%"></div>
+                                <span class="text-[10px] font-bold uppercase text-slate-400">${d.day}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                 </div>
+
+                 <div class="grid grid-cols-2 gap-4">
+                    <div class="p-4 rounded-[24px] bg-white/50 dark:bg-slate-800/50">
+                        <div class="flex items-center gap-2 mb-1 text-slate-500"><i data-lucide="zap" class="w-3 h-3"></i><span class="text-xs font-bold uppercase">Streak</span></div>
+                        <span class="text-2xl font-black dark:text-white">${state.stats.streakDays}</span>
+                    </div>
+                    <div class="p-4 rounded-[24px] bg-white/50 dark:bg-slate-800/50">
+                        <div class="flex items-center gap-2 mb-1 text-slate-500"><i data-lucide="trending-up" class="w-3 h-3"></i><span class="text-xs font-bold uppercase">Mins Earned</span></div>
+                        <span class="text-2xl font-black dark:text-white">${state.stats.scrollMinutesEarned}</span>
+                    </div>
+                 </div>
+            </div>
+            `;
+        }
+
+        function renderSettings() {
+            if (state.ui.modal !== 'settings') return '';
+            return `
+            <div class="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm animate-in fade-in">
+                <div class="w-full max-w-sm rounded-[32px] p-6 shadow-2xl ${state.isDarkMode ? 'bg-slate-900 border border-slate-700' : 'bg-white'}">
+                    <div class="flex justify-between items-center mb-6"><h3 class="text-xl font-bold dark:text-white">Settings</h3><button onclick="window.actions.closeModal()"><i data-lucide="x" class="w-5 h-5 dark:text-slate-400"></i></button></div>
+                    <div class="space-y-4">
+                        <div class="flex items-center justify-between p-4 rounded-2xl ${state.isDarkMode ? 'bg-slate-800' : 'bg-slate-50'}">
+                            <div class="flex items-center gap-3"><i data-lucide="${state.isDarkMode ? 'moon' : 'sun'}" class="w-5 h-5"></i><span class="font-bold dark:text-white">Theme</span></div>
+                            <button onclick="window.actions.toggleTheme()" class="px-4 py-2 rounded-xl text-xs font-bold ${state.isDarkMode ? 'bg-slate-700 text-white' : 'bg-white shadow-sm text-slate-800'}">${state.isDarkMode ? 'Dark' : 'Light'}</button>
+                        </div>
+                        <button onclick="window.actions.startFocusMode()" class="w-full py-4 rounded-2xl flex items-center justify-center gap-2 font-bold bg-red-500 text-white shadow-lg shadow-red-500/30"><i data-lucide="ban" class="w-4 h-4"></i> Start Deep Work (2h)</button>
+                        <div class="h-px w-full bg-slate-200 dark:bg-slate-800 my-2"></div>
+                        
+                        <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800">
+                             <h4 class="font-bold mb-2 text-sm dark:text-white">Gemini API Key (Optional)</h4>
+                             <input type="password" id="apiKeyInput" placeholder="Enter key to enable AI..." class="w-full p-2 text-xs rounded border mb-2 dark:bg-slate-900 dark:border-slate-700 dark:text-white" onchange="localStorage.setItem('GEMINI_API_KEY', this.value)">
+                             <p class="text-[10px] text-slate-500">Required for Riddles & Camera tasks.</p>
+                        </div>
+
+                        <button onclick="window.actions.reset()" class="w-full py-3 rounded-xl bg-slate-100 text-slate-500 font-bold hover:bg-red-100 hover:text-red-500 transition-colors text-sm">Reset All Progress</button>
+                    </div>
+                </div>
+            </div>
+            `;
+        }
+
+        function renderWinner() {
+            if (state.ui.modal !== 'winner') return '';
+            return `
+            <div class="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-slate-900/80 backdrop-blur-xl animate-in fade-in">
+                 <div class="relative w-full max-w-sm rounded-[48px] p-8 text-center shadow-[0_0_100px_rgba(251,191,36,0.2)] border-2 border-yellow-400/30 bg-gradient-to-br from-slate-900 to-amber-950">
+                     <div class="mx-auto w-32 h-32 rounded-full flex items-center justify-center mb-8 bg-gradient-to-br from-yellow-300 to-amber-600 shadow-2xl border-4 border-yellow-200">
+                        <i data-lucide="crown" class="w-14 h-14 text-white"></i>
+                     </div>
+                     <h2 class="text-4xl font-black mb-3 text-transparent bg-clip-text bg-gradient-to-r from-yellow-200 to-amber-500">DAILY<br/>CHAMPION</h2>
+                     <p class="mb-10 text-slate-300 font-medium">You've mastered your attention span today.</p>
+                     <button onclick="window.actions.closeModal()" class="w-full py-5 bg-gradient-to-r from-yellow-400 to-amber-600 text-white font-bold text-lg rounded-2xl shadow-lg">Claim Victory</button>
+                 </div>
+            </div>
+            `;
+        }
+
+        function render() {
+            const root = document.getElementById('root');
+            const isFocus = state.focusModeEndTime && state.focusModeEndTime > Date.now();
+            
+            if (state.isDarkMode) document.documentElement.classList.add('dark');
+            else document.documentElement.classList.remove('dark');
+
+            let content = `
+                <!-- Backgrounds -->
+                <div class="fixed top-[-20%] left-[-10%] w-[600px] h-[600px] rounded-full blur-[120px] -z-10 ${isFocus ? 'bg-red-900/40' : (state.isDarkMode ? 'bg-indigo-900/30' : 'bg-blue-200/40')} transition-colors duration-700"></div>
+                <div class="fixed bottom-[-10%] right-[-10%] w-[500px] h-[500px] rounded-full blur-[100px] -z-10 ${isFocus ? 'bg-orange-900/40' : (state.isDarkMode ? 'bg-purple-900/30' : 'bg-purple-200/40')} transition-colors duration-700"></div>
+
+                ${renderHeader()}
+
+                <main class="flex flex-col items-center pb-12 w-full max-w-md mx-auto px-6 relative z-10">
+                    <!-- Status Card -->
+                    <div class="w-full backdrop-blur-xl rounded-[32px] p-6 mb-8 relative overflow-hidden border transition-all duration-500 ${isFocus ? (state.isDarkMode ? 'bg-red-950/60 border-red-900' : 'bg-red-50 border-red-200') : (state.isDarkMode ? 'bg-slate-900/60 border-slate-700/50' : 'bg-white/60 border-white')}">
+                        <div class="relative z-10">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-sm font-medium ${isFocus ? 'text-red-400' : 'text-slate-500'}">${isFocus ? 'NO DISTRACTIONS' : 'System Status'}</span>
+                                <i data-lucide="${isFocus ? 'ban' : 'sparkles'}" class="w-4 h-4 ${isFocus ? 'text-red-500' : (state.apps.some(a=>!a.locked) ? 'text-green-500' : 'text-slate-400')}"></i>
+                            </div>
+                            <h3 class="text-2xl font-bold ${state.isDarkMode ? 'text-white' : 'text-slate-900'}">${isFocus ? 'Deep Work' : (state.apps.some(a=>!a.locked) ? 'Free Time Active' : 'Focus Mode On')}</h3>
+                             ${isFocus ? `<p class="text-red-400 text-sm mt-1">Unlock in ${Math.ceil((state.focusModeEndTime - Date.now())/60000)}m</p>` : ''}
+                        </div>
+                    </div>
+
+                    <!-- Tabs -->
+                    <div class="w-full p-1.5 rounded-2xl flex mb-6 relative shadow-inner ${state.isDarkMode ? 'bg-slate-900/80 border border-slate-800' : 'bg-white/60 border border-white'}">
+                        <div class="absolute top-1.5 bottom-1.5 w-[calc(50%-6px)] rounded-xl shadow-sm transition-all duration-300 ${state.isDarkMode ? 'bg-slate-700' : 'bg-white'} ${state.ui.activeTab === 'apps' ? 'left-1.5' : 'left-[calc(50%+4.5px)]'}"></div>
+                        <button onclick="window.actions.setTab('apps')" class="flex-1 py-3 text-sm font-bold relative z-10 transition-colors ${state.ui.activeTab === 'apps' ? (state.isDarkMode ? 'text-white' : 'text-slate-900') : 'text-slate-500'}">My Apps</button>
+                        <button onclick="window.actions.setTab('stats')" class="flex-1 py-3 text-sm font-bold relative z-10 transition-colors ${state.ui.activeTab === 'stats' ? (state.isDarkMode ? 'text-white' : 'text-slate-900') : 'text-slate-500'}">Stats & XP</button>
+                    </div>
+
+                    ${state.ui.activeTab === 'apps' ? renderAppGrid() : renderStats()}
+                </main>
+
+                ${renderTaskOverlay()}
+                ${renderSettings()}
+                ${renderWinner()}
+            `;
+
+            root.innerHTML = content;
+            lucide.createIcons();
+
+            // Handle Video Stream lifecycle
+            if (state.ui.taskStep === 'DOING' && !state.ui.riddle && !state.ui.loading) {
+                const vid = document.getElementById('taskVideo');
+                if (vid && !vid.srcObject) {
+                    navigator.mediaDevices.getUserMedia({ video: true }).then(stream => {
+                        window.currentStream = stream;
+                        vid.srcObject = stream;
+                    }).catch(err => {
+                        console.error(err);
+                        alert("Camera permission needed!");
+                    });
+                }
+            } else {
+                if (window.currentStream) {
+                    window.currentStream.getTracks().forEach(t => t.stop());
+                    window.currentStream = null;
+                }
+            }
+        }
+
+        // --- GLOBAL ACTIONS ---
+        window.actions = {
+            setTab: (tab) => updateUI({ activeTab: tab }),
+            openSettings: () => updateUI({ modal: 'settings' }),
+            closeModal: () => {
+                updateUI({ modal: null, taskStep: 'SELECT', riddle: null, aiFeedback: '' });
+                if (window.currentStream) window.currentStream.getTracks().forEach(t => t.stop());
+            },
+            toggleTheme: () => setState({ isDarkMode: !state.isDarkMode }),
+            reset: () => {
+                if(confirm("Reset everything?")) {
+                    localStorage.clear();
+                    location.reload();
+                }
+            },
+            startFocusMode: () => {
+                if(confirm("Start Deep Work? 2 Hours.")) {
+                    setState({ focusModeEndTime: Date.now() + 7200000, ui: { ...state.ui, modal: null } });
+                    playSound('lock');
+                }
+            },
+            clickApp: (id) => {
+                const app = state.apps.find(a => a.id === id);
+                if (!app.locked && app.unlockExpiresAt > Date.now()) {
+                    playSound('success');
+                    alert(`Launching ${app.name}...`);
+                } else {
+                    playSound('lock');
+                    const roast = ROASTS[Math.floor(Math.random() * ROASTS.length)];
+                    updateUI({ modal: 'task', selectedAppId: id, currentRoast: roast, taskStep: 'SELECT' });
+                }
+            },
+            deleteTask: (id) => {
+                if (state.tasks.length <= 1) return alert("Keep one task!");
+                if (confirm("Delete this challenge?")) {
+                    setState({ tasks: state.tasks.filter(t => t.id !== id) });
+                }
+            },
+            setTaskStep: (step) => updateUI({ taskStep: step }),
+            updateInput: (val) => state.ui.taskInput.desc = val,
+            updateInputType: (type) => {
+                state.ui.taskInput.type = type; 
+                renderTaskOverlay(); // re-render to update UI classes
+                lucide.createIcons(); // re-init icons
+            },
+            saveNewTask: () => {
+                const { desc, type } = state.ui.taskInput;
+                if(!desc) return;
+                const newTask = { 
+                    id: Date.now().toString(), 
+                    category: type, 
+                    description: desc, 
+                    durationSeconds: 60, 
+                    verificationMethod: type === 'MENTAL' ? 'AI_TEXT' : 'AI_IMAGE',
+                    xpReward: 50 
+                };
+                setState({ tasks: [...state.tasks, newTask], ui: { ...state.ui, taskStep: 'SELECT' } });
+                window.actions.startTask(newTask.id);
+            },
+            startTask: async (id) => {
+                const task = state.tasks.find(t => t.id === id);
+                updateUI({ currentTask: task, loading: true, taskStep: 'DOING' });
+                
+                if (task.category === 'MENTAL') {
+                    const riddle = await generateRiddle();
+                    updateUI({ loading: false, riddle });
+                } else {
+                    updateUI({ loading: false, riddle: null });
+                }
+            },
+            submitRiddle: () => {
+                const ans = document.getElementById('riddleAns').value.toLowerCase();
+                const correct = state.ui.riddle.answer.toLowerCase();
+                if (ans.includes(correct) || correct.includes(ans)) {
+                    window.actions.completeTask();
+                } else {
+                    alert("Wrong. Try again.");
+                }
+            },
+            capture: async () => {
+                const vid = document.getElementById('taskVideo');
+                const canvas = document.createElement('canvas');
+                canvas.width = vid.videoWidth;
+                canvas.height = vid.videoHeight;
+                canvas.getContext('2d').drawImage(vid, 0, 0);
+                const base64 = canvas.toDataURL('image/jpeg');
+                
+                updateUI({ taskStep: 'VERIFYING' });
+                const result = await verifyImage(base64, state.ui.currentTask.description);
+                
+                updateUI({ taskStep: 'SUCCESS', aiFeedback: result.message });
+                playSound('success');
+                setTimeout(() => window.actions.completeTask(), 2000);
+            },
+            completeTask: () => {
+                const app = state.apps.find(a => a.id === state.ui.selectedAppId);
+                const task = state.ui.currentTask;
+                const xp = task.xpReward || 50;
+                
+                // Unlock App
+                const newApps = state.apps.map(a => a.id === app.id ? { ...a, locked: false, unlockExpiresAt: Date.now() + 600000 } : a);
+                
+                // Update Stats
+                const today = new Date().toDateString();
+                let history = [...state.stats.history];
+                let todayEntry = history.find(h => new Date(h.date).toDateString() === today);
+                if (todayEntry) {
+                    todayEntry.tasksCompleted++;
+                } else {
+                    history.push({ date: new Date().toISOString(), tasksCompleted: 1 });
+                }
+
+                // Check Streak
+                let streak = state.stats.streakDays;
+                const lastActive = new Date(state.stats.lastActiveDate).toDateString();
+                const yesterday = new Date(); yesterday.setDate(yesterday.getDate()-1);
+                if (lastActive === yesterday.toDateString()) streak++;
+                else if (lastActive !== today) streak = 1;
+
+                const newStats = {
+                    ...state.stats,
+                    xp: state.stats.xp + xp,
+                    tasksCompleted: state.stats.tasksCompleted + 1,
+                    scrollMinutesEarned: state.stats.scrollMinutesEarned + 10,
+                    streakDays: streak,
+                    lastActiveDate: new Date().toISOString(),
+                    history
+                };
+
+                setState({ apps: newApps, stats: newStats, ui: { ...state.ui, modal: null } });
+                playSound('levelup');
+                
+                if (newStats.tasksCompleted === 3) {
+                    updateUI({ modal: 'winner' });
+                }
+            }
+        };
+
+        // --- INIT ---
+        checkStreak();
+        
+        // Timer Loop
+        setInterval(() => {
+            // Re-render only if time affects UI visible state (like countdowns)
+            // For performance, we can just do specific DOM updates, but render() is fast enough for this size.
+            // Only force render if Focus Mode is active or app timers are running
+            if (state.apps.some(a => !a.locked) || state.focusModeEndTime) {
+                render();
+            }
+        }, 1000);
+
+        render();
+    </script>
+</body>
+</html>
+    

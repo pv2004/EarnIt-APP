@@ -1,0 +1,7 @@
+{
+  "name": "EarnIt",
+  "description": "Stop doomscrolling. Unlock your addictive apps by completing real-world tasks verified by AI.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
