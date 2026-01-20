@@ -44,8 +44,6 @@ Instead of writing individual components line-by-line, the development process f
 <img width="45%" height="45%" alt="Screenshot 2025-12-12 185026" src="https://github.com/user-attachments/assets/db8fdead-d2d7-4795-9dfb-2dcfef530bbc" />
 <img width="45%" height="45%" alt="Screenshot 2025-12-12 184844" src="https://github.com/user-attachments/assets/c2eb507b-9e41-4bee-904e-15f1206ca96c" />
 
-   <img width="45%" height="45%" alt="Screenshot 2025-12-12 185026" src="https://github.com/user-attachments/assets/8c98bd79-e936-4e9a-b140-ccb13e266f15" />
-
 </div>
 
 ---
